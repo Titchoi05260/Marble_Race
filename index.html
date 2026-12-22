@@ -1,0 +1,1474 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulateur Arduino — Marble Race 6 Billes</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --lcd-bg: #1a4d3a;
+      --lcd-bg-glow: #21634a;
+      --lcd-fg: #c9ff8a;
+      --lcd-cell-off: rgba(201, 255, 138, 0.06);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top left, #1e293b 0%, #0f172a 55%, #020617 100%);
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Bezel & Écran LCD 4x20 */
+    .lcd-bezel {
+      background: linear-gradient(145deg, #1e293b, #0f172a);
+      border: 3px solid #334155;
+      box-shadow: inset 0 4px 12px rgba(0, 0, 0, 0.7), 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .lcd-screen {
+      background: radial-gradient(ellipse at center, var(--lcd-bg-glow) 0%, var(--lcd-bg) 100%);
+      color: var(--lcd-fg);
+      box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.65), 0 0 18px rgba(132, 204, 22, 0.16);
+      border: 2px solid #0f2920;
+      font-family: 'JetBrains Mono', monospace;
+      line-height: 1.35;
+      letter-spacing: 0.04em;
+      text-shadow: 0 0 6px rgba(201, 255, 138, 0.45);
+      user-select: none;
+    }
+
+    .lcd-row {
+      display: grid;
+      grid-template-columns: repeat(20, 1fr);
+      gap: 2px;
+      height: 1.75rem;
+    }
+
+    .lcd-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--lcd-cell-off);
+      border-radius: 2px;
+      font-size: clamp(0.75rem, 2.2vw, 1.25rem);
+      font-weight: 700;
+    }
+
+    /* Caractère personnalisé Damier (5x8) */
+    .damier-svg {
+      width: 0.75em;
+      height: 1.05em;
+      display: block;
+    }
+
+    /* LEDs NeoPixel */
+    .led-strip-pcb {
+      background: linear-gradient(180deg, #1f2937 0%, #111827 100%);
+      border: 1px solid #374151;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6);
+    }
+
+    .neopixel {
+      width: 28px;
+      height: 28px;
+      border-radius: 9999px;
+      background: #1e293b;
+      border: 2px solid #475569;
+      position: relative;
+      transition: background-color 0.04s linear, box-shadow 0.04s linear;
+    }
+
+    .neopixel::after {
+      content: '';
+      position: absolute;
+      inset: 4px;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 32% 30%, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 60%);
+      pointer-events: none;
+    }
+
+    @media (min-width: 640px) {
+      .neopixel {
+        width: 34px;
+        height: 34px;
+      }
+    }
+
+    /* Billes 3D */
+    .marble-btn {
+      position: relative;
+      width: 48px;
+      height: 48px;
+      border-radius: 9999px;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      cursor: pointer;
+    }
+
+    .marble-btn:hover {
+      transform: scale(1.1) translateY(-2px);
+    }
+
+    .marble-btn:active {
+      transform: scale(0.95);
+    }
+
+    .marble-btn::before {
+      content: '';
+      position: absolute;
+      top: 7px;
+      left: 9px;
+      width: 14px;
+      height: 10px;
+      border-radius: 9999px;
+      background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0) 75%);
+      transform: rotate(-28deg);
+    }
+
+    /* Boutons poussoirs arcade/électronique */
+    .push-btn {
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.1s ease;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .push-btn:active,
+    .push-btn.pressed {
+      transform: translateY(3px);
+    }
+
+    /* Animation choc piézo */
+    @keyframes piezoPulse {
+      0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.85); }
+      70% { transform: scale(1.08); box-shadow: 0 0 0 18px rgba(250, 204, 21, 0); }
+      100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
+    }
+
+    .piezo-hit {
+      animation: piezoPulse 0.45s ease-out;
+      border-color: #facc15 !important;
+      background: rgba(250, 204, 21, 0.2) !important;
+    }
+
+    /* Servo arm smooth rotation */
+    #servo-arm-group {
+      transform-origin: 70px 70px;
+      transition: transform 0.38s cubic-bezier(0.34, 1.45, 0.64, 1);
+    }
+
+    /* Buzzer vibration */
+    @keyframes buzzerVib {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+    .buzzer-active {
+      animation: buzzerVib 0.12s linear infinite;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.75);
+      border-color: #38bdf8 !important;
+    }
+  </style>
+</head>
+<body class="p-3 sm:p-6">
+
+  <!-- Overlay de démarrage pour débloquer l'AudioContext -->
+  <div id="power-overlay" class="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl">
+      <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center">
+        <svg class="w-9 h-9 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+        </svg>
+      </div>
+      <h1 class="text-2xl font-extrabold text-white tracking-tight mb-2">MARBLE RACE — 6 BILLES</h1>
+      <p class="text-slate-300 text-sm mb-6 leading-relaxed">
+        Simulateur interactif sonore et lumineux fidèle au code Arduino (LCD 4×20, 2×8 NeoPixels, Servomoteur Trappe, Buzzer Axel F, Piézo A0 &amp; Capteur Couleur TCS34725).
+      </p>
+      <button id="btn-power-on" class="w-full py-3.5 px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-base shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] cursor-pointer">
+        Démarrer / Allumer le système
+      </button>
+    </div>
+  </div>
+
+  <!-- Conteneur principal -->
+  <div class="max-w-7xl mx-auto">
+    <!-- En-tête -->
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-5">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex h-3 w-3 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" id="status-led"></span>
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">Simulateur Marble Race 6 Billes</h1>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Émulation Arduino interactive — Écran I2C 0x27, NeoPixels, Servo, Buzzer D8 &amp; EEPROM</p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-mute" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs sm:text-sm font-semibold text-slate-100 transition cursor-pointer">
+          <span id="mute-icon">🔊</span>
+          <span id="mute-label">Son activé</span>
+        </button>
+        <button id="btn-reboot" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs sm:text-sm font-semibold text-slate-100 transition cursor-pointer" title="Relancer la séquence setup()">
+          ↻ Redémarrer
+        </button>
+      </div>
+    </header>
+
+    <!-- Grille principale -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- Colonne Gauche / Centre : Tableau de bord Arduino (8 cols) -->
+      <section class="lg:col-span-8 space-y-5">
+
+        <!-- Écran LCD I2C 4x20 -->
+        <div class="lcd-bezel rounded-3xl p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-2.5 text-[11px] uppercase tracking-wider text-slate-400 mono">
+            <span>LCD I2C 20×4 — Addr 0x27</span>
+            <span id="lcd-status-badge" class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Rétroéclairage ON</span>
+          </div>
+          <div id="lcd-screen" class="lcd-screen rounded-xl p-2.5 sm:p-3.5 space-y-1">
+            <!-- 4 lignes x 20 colonnes générées par JS -->
+          </div>
+        </div>
+
+        <!-- Rubans NeoPixel DÉPART & ARRIVÉE -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Ruban DÉPART -->
+          <div class="bg-slate-900/80 border border-slate-700/80 rounded-2xl p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-bold text-white">Ruban DÉPART</h2>
+              <span class="mono text-[11px] px-2 py-0.5 rounded bg-slate-800 text-sky-300 border border-slate-700">PIN 10 • 8 LED</span>
+            </div>
+            <div id="strip-depart" class="led-strip-pcb rounded-xl p-3 flex items-center justify-between gap-1.5">
+              <!-- 8 LEDs -->
+            </div>
+          </div>
+
+          <!-- Ruban ARRIVÉE -->
+          <div class="bg-slate-900/80 border border-slate-700/80 rounded-2xl p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-bold text-white">Ruban ARRIVÉE</h2>
+              <span class="mono text-[11px] px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">PIN 11 • 8 LED</span>
+            </div>
+            <div id="strip-arrivee" class="led-strip-pcb rounded-xl p-3 flex items-center justify-between gap-1.5">
+              <!-- 8 LEDs -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Servomoteur Trappe + Buzzer + Indicateur Piézo -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <!-- Servomoteur Trappe (PIN 9) -->
+          <div class="sm:col-span-2 bg-slate-900/80 border border-slate-700/80 rounded-2xl p-4 flex items-center gap-4">
+            <div class="shrink-0">
+              <svg width="140" height="104" viewBox="0 0 140 104" class="overflow-visible">
+                <!-- Base du servo -->
+                <rect x="26" y="46" width="88" height="48" rx="10" fill="#1e293b" stroke="#475569" stroke-width="2" />
+                <circle cx="70" cy="70" r="16" fill="#0f172a" stroke="#64748b" stroke-width="2" />
+                <!-- Repères 0° et 90° -->
+                <line x1="70" y1="22" x2="70" y2="30" stroke="#34d399" stroke-width="2" stroke-dasharray="2,2" />
+                <line x1="112" y1="70" x2="122" y2="70" stroke="#f87171" stroke-width="2" stroke-dasharray="2,2" />
+                <text x="64" y="16" fill="#34d399" font-size="10" class="mono">90°</text>
+                <text x="124" y="73" fill="#f87171" font-size="10" class="mono">0°</text>
+                <!-- Bras / Trappe pivotante -->
+                <g id="servo-arm-group" style="transform: rotate(0deg);">
+                  <rect x="64" y="61" width="60" height="18" rx="9" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5" />
+                  <circle cx="70" cy="70" r="6" fill="#334155" />
+                  <circle cx="114" cy="70" r="3" fill="#475569" />
+                </g>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 mb-1">
+                <h3 class="text-sm font-bold text-white">Servomoteur Trappe</h3>
+                <span class="mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">PIN 9</span>
+              </div>
+              <div id="servo-state-text" class="text-base font-extrabold text-rose-400">FERMÉ (0°)</div>
+              <p class="text-xs text-slate-400 mt-1">Pivote entre 0° (fermé) et 90° (ouvert) lors du départ.</p>
+            </div>
+          </div>
+
+          <!-- Buzzer D8 & Piézo A0 -->
+          <div class="bg-slate-900/80 border border-slate-700/80 rounded-2xl p-4 flex flex-col justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div id="buzzer-indicator" class="w-10 h-10 rounded-full bg-slate-800 border-2 border-slate-600 flex items-center justify-center shrink-0 transition">
+                <div class="w-3.5 h-3.5 rounded-full bg-slate-400"></div>
+              </div>
+              <div>
+                <div class="text-xs font-bold text-white">Buzzer passif <span class="mono text-sky-300">D8</span></div>
+                <div id="buzzer-freq" class="mono text-[11px] text-slate-400">Inactif (0 Hz)</div>
+              </div>
+            </div>
+            <div id="piezo-indicator" class="flex items-center gap-2.5 p-2 rounded-xl border border-slate-700 bg-slate-950/60 transition">
+              <span class="text-base">⚡</span>
+              <div>
+                <div class="text-xs font-bold text-white">Capteur Piézo <span class="mono text-amber-300">A0</span></div>
+                <div id="piezo-status" class="text-[11px] text-slate-400">En attente de choc</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 Boutons-poussoirs (INPUT_PULLUP) -->
+        <div class="bg-slate-900/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-3.5">
+            <h2 class="text-sm font-bold text-white">Boutons-poussoirs (INPUT_PULLUP)</h2>
+            <span class="text-[11px] text-slate-400">Cliquez ou maintenez RESET ≥ 1,5 s</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <!-- MODE (D3) -->
+            <button id="btn-mode" class="push-btn rounded-2xl p-3.5 bg-gradient-to-b from-blue-500 to-blue-700 border border-blue-400/50 shadow-[0_5px_0_#1e3a8a,0_10px_20px_rgba(0,0,0,0.35)] text-white flex flex-col items-center justify-center gap-1 cursor-pointer">
+              <span class="font-extrabold tracking-wide text-sm">MODE</span>
+              <span class="mono text-[10px] text-blue-100/90">D3 • Essais</span>
+            </button>
+
+            <!-- START (D4) -->
+            <button id="btn-start" class="push-btn rounded-2xl p-3.5 bg-gradient-to-b from-emerald-500 to-emerald-700 border border-emerald-400/50 shadow-[0_5px_0_#065f46,0_10px_20px_rgba(0,0,0,0.35)] text-white flex flex-col items-center justify-center gap-1 cursor-pointer">
+              <span class="font-extrabold tracking-wide text-sm">START</span>
+              <span class="mono text-[10px] text-emerald-100/90">D4 • Lancer</span>
+            </button>
+
+            <!-- NEXT (D5) -->
+            <button id="btn-next" class="push-btn rounded-2xl p-3.5 bg-gradient-to-b from-amber-400 to-amber-600 border border-amber-300/60 shadow-[0_5px_0_#92400e,0_10px_20px_rgba(0,0,0,0.35)] text-slate-950 flex flex-col items-center justify-center gap-1 cursor-pointer">
+              <span class="font-extrabold tracking-wide text-sm">NEXT</span>
+              <span class="mono text-[10px] text-amber-950/80">D5 • Course / Page</span>
+            </button>
+
+            <!-- RESET (D6) avec barre de progression appui long -->
+            <button id="btn-reset" class="push-btn relative overflow-hidden rounded-2xl p-3.5 bg-gradient-to-b from-rose-500 to-rose-700 border border-rose-400/50 shadow-[0_5px_0_#881337,0_10px_20px_rgba(0,0,0,0.35)] text-white flex flex-col items-center justify-center gap-1 cursor-pointer">
+              <span class="font-extrabold tracking-wide text-sm relative z-10">RESET</span>
+              <span class="mono text-[10px] text-rose-100/90 relative z-10">D6 • Court / Long</span>
+              <div id="reset-progress" class="absolute bottom-0 left-0 h-1.5 bg-yellow-300 transition-none" style="width: 0%;"></div>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Colonne Droite : 6 Billes + État + Records EEPROM (4 cols) -->
+      <aside class="lg:col-span-4 space-y-5">
+
+        <!-- 6 Billes cliquables (simulation Piézo A0 + TCS34725) -->
+        <div class="bg-slate-900/85 border border-slate-700/80 rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-1">
+            <h2 class="text-sm font-bold text-white">Les 6 Billes (Capteurs)</h2>
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-800 text-emerald-300 border border-slate-700">A0 + TCS34725</span>
+          </div>
+          <p class="text-xs text-slate-400 mb-4">
+            Cliquez sur une bille pendant un chronomètre (<span class="text-slate-200 font-medium">ESSAIS</span> ou <span class="text-slate-200 font-medium">COURSE</span>) pour simuler son passage sur le capteur piézo et le capteur de couleur.
+          </p>
+
+          <div id="marbles-grid" class="grid grid-cols-3 gap-4 justify-items-center">
+            <!-- Généré par JS -->
+          </div>
+
+          <div id="marble-feedback" class="mt-4 text-center text-xs mono text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl py-2 px-3">
+            En attente d'une course…
+          </div>
+        </div>
+
+        <!-- État courant du programme -->
+        <div class="bg-slate-900/85 border border-slate-700/80 rounded-2xl p-5">
+          <h2 class="text-sm font-bold text-white mb-3">État du système</h2>
+          <div class="space-y-2.5 text-xs">
+            <div class="flex items-center justify-between py-1.5 border-b border-slate-800">
+              <span class="text-slate-400">État actuel</span>
+              <span id="info-state" class="mono font-bold px-2.5 py-1 rounded-lg bg-slate-800 text-sky-300 border border-slate-700">INIT</span>
+            </div>
+            <div class="flex items-center justify-between py-1.5 border-b border-slate-800">
+              <span class="text-slate-400">Sous-état</span>
+              <span id="info-substate" class="mono text-slate-200">—</span>
+            </div>
+            <div class="flex items-center justify-between py-1.5">
+              <span class="text-slate-400">Garde anti-choc</span>
+              <span class="mono text-slate-300">150 ms</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Records EEPROM (localStorage) -->
+        <div class="bg-slate-900/85 border border-slate-700/80 rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-bold text-white">Records EEPROM</h2>
+            <span class="mono text-[10px] text-slate-400">localStorage</span>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-3 text-center">
+              <div class="mono text-[10px] text-amber-400 mb-1">ESSAI (MRE1)</div>
+              <div id="record-essai-display" class="mono text-lg font-extrabold text-white">—</div>
+            </div>
+            <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-3 text-center">
+              <div class="mono text-[10px] text-emerald-400 mb-1">COURSE (MRB1)</div>
+              <div id="record-course-display" class="mono text-lg font-extrabold text-white">—</div>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-3 leading-relaxed">
+            Astuce : maintenez le bouton <strong class="text-rose-400">RESET</strong> pendant <strong>1,5 s</strong> pour effacer les deux records comme dans le programme Arduino.
+          </p>
+        </div>
+
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONSTANTES DU PROGRAMME ARDUINO
+    // =========================================================================
+    const LCD_COLS = 20;
+    const LCD_ROWS = 4;
+    const NB_LED = 8;
+
+    const ANGLE_TRAPPE_FERME = 0;
+    const ANGLE_TRAPPE_OUVERT = 90;
+
+    const GARDE_CHOC_MS = 150;
+    const PERIODE_LCD_MS = 80;
+    const DUREE_AFFICHAGE_RECORD_MS = 3500;
+    const DUREE_PAUSE_ESSAI_MS = 2500;
+    const DUREE_APPUI_LONG_RESET_MS = 1500;
+
+    const LS_KEY_ESSAI = 'MRB_EEPROM_MRE1';
+    const LS_KEY_COURSE = 'MRB_EEPROM_MRB1';
+
+    // Notes (Hz)
+    const NOTE_C4 = 262, NOTE_D4 = 294, NOTE_DS4 = 311, NOTE_E4 = 330,
+          NOTE_F4 = 349, NOTE_FS4 = 370, NOTE_G4 = 392, NOTE_GS4 = 415,
+          NOTE_A4 = 440, NOTE_AS4 = 466, NOTE_C5 = 523, NOTE_CS5 = 554,
+          NOTE_D5 = 587, NOTE_E5 = 659, NOTE_F5 = 698, NOTE_G5 = 784, NOTE_REST = 0;
+
+    const MELODIE = [
+      NOTE_F4,  NOTE_REST, NOTE_GS4, NOTE_F4,  NOTE_REST, NOTE_F4,  NOTE_AS4, NOTE_F4,  NOTE_DS4,
+      NOTE_F4,  NOTE_REST, NOTE_C5,  NOTE_F4,  NOTE_REST, NOTE_F4,  NOTE_CS5, NOTE_C5,
+      NOTE_GS4, NOTE_F4,  NOTE_C5,  NOTE_F5,  NOTE_F4,  NOTE_DS4, NOTE_REST, NOTE_DS4,
+      NOTE_C4,  NOTE_G4,  NOTE_F4,  NOTE_REST
+    ];
+
+    const DUREES = [
+      8, 16, 6, 8, 16, 16, 8, 8, 8,
+      8, 16, 6, 8, 16, 16, 8, 8,
+      8, 8, 8, 8, 8, 8, 16, 8,
+      8, 4, 2, 4
+    ];
+
+    const TEMPO_BPM = 116;
+
+    const BILLES = [
+      { nom: 'ROUGE',  hex: '#FF0000', rgb: [255, 0, 0] },
+      { nom: 'VERT',   hex: '#00FF00', rgb: [0, 255, 0] },
+      { nom: 'BLEU',   hex: '#0000FF', rgb: [0, 0, 255] },
+      { nom: 'VIOLET', hex: '#FF00FF', rgb: [255, 0, 255] },
+      { nom: 'JAUNE',  hex: '#FFFF00', rgb: [255, 255, 0] },
+      { nom: 'BLANC',  hex: '#FFFFFF', rgb: [255, 255, 255] }
+    ];
+
+    // =========================================================================
+    // ÉTAT GLOBAL DU SIMULATEUR
+    // =========================================================================
+    let systemPowered = false;
+    let isBusy = false; // Empêche des clics parasites pendant les séquences bloquantes (delay)
+    let bootToken = 0;  // Permet d'annuler proprement en cas de redémarrage
+
+    let recordCourseMs = 0, recordDefini = false;
+    let recordEssaiMs = 0, recordEssaiDefini = false;
+
+    let etatActuel = 'ETAT_INIT'; // ETAT_INIT, ETAT_MODE_A, ETAT_MODE_B
+    let etatQualifA = 'QUALIF_ATTENTE_START'; // QUALIF_ATTENTE_START, QUALIF_EN_COURS, QUALIF_CLASSEMENT, QUALIF_COURSE_PRETE
+    let etatCourseB = 'COURSE_ATTENTE_START'; // COURSE_ATTENTE_START, COURSE_EN_COURS, COURSE_TERMINEE
+
+    let indexBilleCourante = 0;
+    let tempsQualifMs = [0, 0, 0, 0, 0, 0];
+    let classementIndices = [0, 1, 2, 3, 4, 5];
+    let pageClassement = 0;
+    let debutEssaiMs = 0;
+
+    let debutCourseMs = 0;
+    let tempsFinalMs = 0;
+    let chronoInterval = null;
+
+    // Audio
+    let audioCtx = null;
+    let isMuted = false;
+    let activeOsc = null;
+    let activeGain = null;
+
+    // Tampon LCD 4x20
+    const lcdBuffer = Array.from({ length: LCD_ROWS }, () => Array(LCD_COLS).fill(' '));
+    let lcdCursorCol = 0;
+    let lcdCursorRow = 0;
+
+    // Couleurs LEDs NeoPixel
+    const ledsDepart = Array.from({ length: NB_LED }, () => [0, 0, 0]);
+    const ledsArrivee = Array.from({ length: NB_LED }, () => [0, 0, 0]);
+
+    // SVG Damier (char 0)
+    const DAMIER_SVG = `<svg class="damier-svg" viewBox="0 0 5 8" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="1" height="1"/><rect x="2" y="0" width="1" height="1"/><rect x="4" y="0" width="1" height="1"/>
+      <rect x="1" y="1" width="1" height="1"/><rect x="3" y="1" width="1" height="1"/>
+      <rect x="0" y="2" width="1" height="1"/><rect x="2" y="2" width="1" height="1"/><rect x="4" y="2" width="1" height="1"/>
+      <rect x="1" y="3" width="1" height="1"/><rect x="3" y="3" width="1" height="1"/>
+      <rect x="0" y="4" width="1" height="1"/><rect x="2" y="4" width="1" height="1"/><rect x="4" y="4" width="1" height="1"/>
+      <rect x="1" y="5" width="1" height="1"/><rect x="3" y="5" width="1" height="1"/>
+      <rect x="0" y="6" width="1" height="1"/><rect x="2" y="6" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/>
+      <rect x="1" y="7" width="1" height="1"/><rect x="3" y="7" width="1" height="1"/>
+    </svg>`;
+
+    // =========================================================================
+    // UTILITAIRES TEMPS & FORMATAGE
+    // =========================================================================
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    function mapRange(val, inMin, inMax, outMin, outMax) {
+      return Math.round(((val - inMin) * (outMax - outMin)) / (inMax - inMin) + outMin);
+    }
+
+    function constrain(val, min, max) {
+      return Math.min(Math.max(val, min), max);
+    }
+
+    function formatTemps(ms) {
+      const sec = Math.floor(ms / 1000);
+      const cs = Math.floor((ms % 1000) / 10);
+      return `${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}s`;
+    }
+
+    // Conversion Adafruit ColorHSV (hue 0..65535) -> [R,G,B]
+    function colorHSV(hue) {
+      const h = ((hue % 65536) + 65536) % 65536;
+      const sector = (h / 65536) * 6;
+      const i = Math.floor(sector);
+      const f = sector - i;
+      const q = Math.round(255 * (1 - f));
+      const t = Math.round(255 * f);
+      switch (i % 6) {
+        case 0: return [255, t, 0];
+        case 1: return [q, 255, 0];
+        case 2: return [0, 255, t];
+        case 3: return [0, q, 255];
+        case 4: return [t, 0, 255];
+        default: return [255, 0, q];
+      }
+    }
+
+    // =========================================================================
+    // AUDIO — BUZZER PASSIF (D8)
+    // =========================================================================
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function noTone() {
+      if (activeOsc) {
+        try {
+          activeOsc.stop();
+          activeOsc.disconnect();
+        } catch (e) {}
+        activeOsc = null;
+      }
+      if (activeGain) {
+        try {
+          activeGain.disconnect();
+        } catch (e) {}
+        activeGain = null;
+      }
+      document.getElementById('buzzer-indicator').classList.remove('buzzer-active');
+      document.getElementById('buzzer-freq').textContent = 'Inactif (0 Hz)';
+    }
+
+    function tone(freq, durationMs = 0) {
+      noTone();
+      if (freq <= 0) return;
+
+      document.getElementById('buzzer-indicator').classList.add('buzzer-active');
+      document.getElementById('buzzer-freq').textContent = `${Math.round(freq)} Hz`;
+
+      if (!isMuted && audioCtx) {
+        try {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          activeOsc = osc;
+          activeGain = gain;
+
+          if (durationMs > 0) {
+            setTimeout(() => {
+              if (activeOsc === osc) noTone();
+            }, durationMs);
+          }
+        } catch (e) {}
+      } else if (durationMs > 0) {
+        setTimeout(() => {
+          document.getElementById('buzzer-indicator').classList.remove('buzzer-active');
+          document.getElementById('buzzer-freq').textContent = 'Inactif (0 Hz)';
+        }, durationMs);
+      }
+    }
+
+    // =========================================================================
+    // INITIALISATION DOM (LCD, NeoPixels, Billes)
+    // =========================================================================
+    function buildLCD() {
+      const container = document.getElementById('lcd-screen');
+      container.innerHTML = '';
+      for (let r = 0; r < LCD_ROWS; r++) {
+        const rowDiv = document.createElement('div');
+        rowDiv.className = 'lcd-row';
+        for (let c = 0; c < LCD_COLS; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'lcd-cell';
+          cell.id = `lcd-${r}-${c}`;
+          rowDiv.appendChild(cell);
+        }
+        container.appendChild(rowDiv);
+      }
+    }
+
+    function lcdRender() {
+      for (let r = 0; r < LCD_ROWS; r++) {
+        for (let c = 0; c < LCD_COLS; c++) {
+          const cell = document.getElementById(`lcd-${r}-${c}`);
+          const ch = lcdBuffer[r][c];
+          if (ch === '__DAMIER__') {
+            cell.innerHTML = DAMIER_SVG;
+          } else {
+            cell.textContent = ch;
+          }
+        }
+      }
+    }
+
+    function lcdClear() {
+      for (let r = 0; r < LCD_ROWS; r++) {
+        for (let c = 0; c < LCD_COLS; c++) {
+          lcdBuffer[r][c] = ' ';
+        }
+      }
+      lcdCursorCol = 0;
+      lcdCursorRow = 0;
+      lcdRender();
+    }
+
+    function lcdSetCursor(col, row) {
+      lcdCursorCol = constrain(col, 0, LCD_COLS - 1);
+      lcdCursorRow = constrain(row, 0, LCD_ROWS - 1);
+    }
+
+    function lcdPrint(text) {
+      const str = String(text);
+      for (let i = 0; i < str.length; i++) {
+        if (lcdCursorCol >= LCD_COLS) break;
+        lcdBuffer[lcdCursorRow][lcdCursorCol] = str[i];
+        lcdCursorCol++;
+      }
+      lcdRender();
+    }
+
+    function lcdWriteDamier() {
+      if (lcdCursorCol < LCD_COLS) {
+        lcdBuffer[lcdCursorRow][lcdCursorCol] = '__DAMIER__';
+        lcdCursorCol++;
+        lcdRender();
+      }
+    }
+
+    function effacerLigneLCD(row) {
+      lcdSetCursor(0, row);
+      lcdPrint('                    ');
+    }
+
+    function buildStrips() {
+      const d = document.getElementById('strip-depart');
+      const a = document.getElementById('strip-arrivee');
+      d.innerHTML = '';
+      a.innerHTML = '';
+      for (let i = 0; i < NB_LED; i++) {
+        const ld = document.createElement('div');
+        ld.className = 'neopixel';
+        ld.id = `led-d-${i}`;
+        d.appendChild(ld);
+
+        const la = document.createElement('div');
+        la.className = 'neopixel';
+        la.id = `led-a-${i}`;
+        a.appendChild(la);
+      }
+    }
+
+    function renderStrip(prefix, arr) {
+      for (let i = 0; i < NB_LED; i++) {
+        const [r, g, b] = arr[i];
+        const el = document.getElementById(`${prefix}-${i}`);
+        if (r === 0 && g === 0 && b === 0) {
+          el.style.backgroundColor = '#1e293b';
+          el.style.borderColor = '#475569';
+          el.style.boxShadow = 'none';
+        } else {
+          const rgb = `rgb(${r}, ${g}, ${b})`;
+          el.style.backgroundColor = rgb;
+          el.style.borderColor = `rgba(${r}, ${g}, ${b}, 0.9)`;
+          el.style.boxShadow = `0 0 12px ${rgb}, 0 0 22px rgba(${r}, ${g}, ${b}, 0.65)`;
+        }
+      }
+    }
+
+    function clearStrip(arr, prefix) {
+      for (let i = 0; i < NB_LED; i++) arr[i] = [0, 0, 0];
+      renderStrip(prefix, arr);
+    }
+
+    function afficherRuban(arr, prefix, rgb) {
+      for (let i = 0; i < NB_LED; i++) arr[i] = [...rgb];
+      renderStrip(prefix, arr);
+    }
+
+    function eteindreRubans() {
+      clearStrip(ledsDepart, 'led-d');
+      clearStrip(ledsArrivee, 'led-a');
+    }
+
+    function buildMarbles() {
+      const grid = document.getElementById('marbles-grid');
+      grid.innerHTML = '';
+      BILLES.forEach((bille, idx) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'flex flex-col items-center gap-1.5';
+
+        const btn = document.createElement('button');
+        btn.className = 'marble-btn border border-white/25';
+        btn.style.background = `radial-gradient(circle at 35% 32%, #ffffff 0%, ${bille.hex} 28%, ${bille.hex} 65%, #090d16 100%)`;
+        btn.style.boxShadow = `0 6px 14px rgba(0,0,0,0.45), 0 0 12px ${bille.hex}55`;
+        btn.title = `Simuler le passage de la bille ${bille.nom}`;
+        btn.addEventListener('click', () => handleMarbleClick(idx));
+
+        const lbl = document.createElement('span');
+        lbl.className = 'mono text-[10px] font-bold text-slate-300';
+        lbl.textContent = bille.nom;
+
+        wrap.appendChild(btn);
+        wrap.appendChild(lbl);
+        grid.appendChild(wrap);
+      });
+    }
+
+    // =========================================================================
+    // SERVOMOTEUR TRAPPE
+    // =========================================================================
+    function setServoAngle(angle) {
+      const arm = document.getElementById('servo-arm-group');
+      const txt = document.getElementById('servo-state-text');
+      // 0° = horizontal droite, 90° = vertical haut (-90deg en CSS SVG)
+      arm.style.transform = `rotate(${-angle}deg)`;
+      if (angle >= 45) {
+        txt.textContent = `OUVERT (${angle}°)`;
+        txt.className = 'text-base font-extrabold text-emerald-400';
+      } else {
+        txt.textContent = `FERMÉ (${angle}°)`;
+        txt.className = 'text-base font-extrabold text-rose-400';
+      }
+    }
+
+    // =========================================================================
+    // PERSISTANCE EEPROM (localStorage)
+    // =========================================================================
+    function chargerRecordsEEPROM() {
+      try {
+        const e = parseInt(localStorage.getItem(LS_KEY_ESSAI), 10);
+        if (!isNaN(e) && e > 0 && e < 3600000) {
+          recordEssaiMs = e;
+          recordEssaiDefini = true;
+        } else {
+          recordEssaiMs = 0;
+          recordEssaiDefini = false;
+        }
+
+        const c = parseInt(localStorage.getItem(LS_KEY_COURSE), 10);
+        if (!isNaN(c) && c > 0 && c < 3600000) {
+          recordCourseMs = c;
+          recordDefini = true;
+        } else {
+          recordCourseMs = 0;
+          recordDefini = false;
+        }
+      } catch (err) {}
+      updateRecordsUI();
+    }
+
+    function sauvegarderRecordEssaiEEPROM(ms) {
+      recordEssaiMs = ms;
+      recordEssaiDefini = true;
+      try { localStorage.setItem(LS_KEY_ESSAI, String(ms)); } catch (err) {}
+      updateRecordsUI();
+    }
+
+    function sauvegarderRecordCourseEEPROM(ms) {
+      recordCourseMs = ms;
+      recordDefini = true;
+      try { localStorage.setItem(LS_KEY_COURSE, String(ms)); } catch (err) {}
+      updateRecordsUI();
+    }
+
+    function effacerRecordsEEPROM() {
+      recordEssaiMs = 0; recordEssaiDefini = false;
+      recordCourseMs = 0; recordDefini = false;
+      try {
+        localStorage.removeItem(LS_KEY_ESSAI);
+        localStorage.removeItem(LS_KEY_COURSE);
+      } catch (err) {}
+      updateRecordsUI();
+    }
+
+    function updateRecordsUI() {
+      document.getElementById('record-essai-display').textContent = recordEssaiDefini ? formatTemps(recordEssaiMs) : '—';
+      document.getElementById('record-course-display').textContent = recordDefini ? formatTemps(recordCourseMs) : '—';
+    }
+
+    function updateStateUI() {
+      const s = document.getElementById('info-state');
+      const sub = document.getElementById('info-substate');
+      if (etatActuel === 'ETAT_INIT') {
+        s.textContent = 'INIT';
+        sub.textContent = 'MENU PRINCIPAL';
+      } else if (etatActuel === 'ETAT_MODE_A') {
+        s.textContent = 'MODE_A ESSAIS';
+        if (etatQualifA === 'QUALIF_CLASSEMENT') {
+          s.textContent = 'CLASSEMENT';
+          sub.textContent = `PAGE ${pageClassement + 1}/3`;
+        } else {
+          sub.textContent = etatQualifA;
+        }
+      } else {
+        s.textContent = 'MODE_B COURSE';
+        sub.textContent = etatCourseB;
+      }
+    }
+
+    // =========================================================================
+    // AFFICHAGES LCD FIDÈLES AU CODE ARDUINO
+    // =========================================================================
+    function afficherTitreLCD() {
+      lcdClear();
+      lcdSetCursor(0, 0);
+      for (let a = 0; a < 20; a++) lcdWriteDamier();
+      lcdSetCursor(5, 1);
+      lcdPrint('MARBLE RACE');
+      lcdSetCursor(6, 2);
+      lcdPrint('6 BILLES');
+      lcdSetCursor(0, 3);
+      for (let a = 0; a < 20; a++) lcdWriteDamier();
+    }
+
+    function afficherMenuLCD() {
+      lcdClear();
+      lcdSetCursor(8, 0);
+      lcdPrint('MODE');
+      lcdSetCursor(0, 2);
+      lcdPrint('Essais: MODE');
+      lcdSetCursor(0, 3);
+      lcdPrint('Course: NEXT');
+    }
+
+    function afficherChronoLCD(dureeMs, messageLigne1) {
+      const sec = Math.floor(dureeMs / 1000);
+      const cs = Math.floor((dureeMs % 1000) / 10);
+
+      lcdSetCursor(0, 1);
+      lcdPrint(messageLigne1.padEnd(LCD_COLS, ' '));
+
+      lcdSetCursor(0, 2);
+      const sStr = String(sec).padStart(2, '0');
+      const csStr = String(cs).padStart(2, '0');
+      lcdPrint(`Temps: ${sStr}.${csStr}s       `);
+    }
+
+    function afficherBilleQualifLCD(dureeMs, etatTxt) {
+      const sec = Math.floor(dureeMs / 1000);
+      const cs = Math.floor((dureeMs % 1000) / 10);
+
+      lcdSetCursor(0, 1);
+      lcdPrint(`Bille ${indexBilleCourante + 1}/6: ${BILLES[indexBilleCourante].nom}      `);
+
+      lcdSetCursor(0, 2);
+      const sStr = String(sec).padStart(2, '0');
+      const csStr = String(cs).padStart(2, '0');
+      lcdPrint(`${etatTxt} ${sStr}.${csStr}s   `);
+    }
+
+    function trierClassementQualif() {
+      classementIndices = [0, 1, 2, 3, 4, 5];
+      classementIndices.sort((a, b) => tempsQualifMs[a] - tempsQualifMs[b]);
+    }
+
+    function afficherPageClassementLCD() {
+      lcdClear();
+      lcdSetCursor(0, 0);
+      lcdPrint(`CLASSEMENT (${pageClassement + 1}/3)`);
+
+      const premier = pageClassement * 2;
+      for (let offset = 0; offset < 2; offset++) {
+        const rang = premier + offset;
+        const idx = classementIndices[rang];
+        const t = tempsQualifMs[idx];
+        const sec = String(Math.floor(t / 1000)).padStart(2, '0');
+        const cs = String(Math.floor((t % 1000) / 10)).padStart(2, '0');
+        const line = `${rang + 1}.${BILLES[idx].nom} ${sec}.${cs}s`.padEnd(LCD_COLS, ' ');
+        lcdSetCursor(0, 1 + offset);
+        lcdPrint(line);
+      }
+
+      lcdSetCursor(0, 3);
+      lcdPrint('→: NEXT Menu: START ');
+    }
+
+    // =========================================================================
+    // EFFETS LUMINEUX & SONORES (Axel F, Départ F1, Célébrations)
+    // =========================================================================
+    function couleurPourFrequence(freq) {
+      return mapRange(constrain(freq, NOTE_C4, NOTE_G5), NOTE_C4, NOTE_G5, 0, 56000);
+    }
+
+    function tracerBarre(arr, count, depuisFin, rgb) {
+      const n = Math.min(count, NB_LED);
+      for (let i = 0; i < n; i++) {
+        const idx = depuisFin ? (NB_LED - 1 - i) : i;
+        arr[idx] = [...rgb];
+      }
+    }
+
+    function tracerCentre(arr, rayon, rgb) {
+      const r = Math.min(rayon, 3);
+      const cg = (NB_LED / 2) - 1; // 3
+      const cd = NB_LED / 2;       // 4
+      for (let d = 0; d <= r; d++) {
+        arr[cg - d] = [...rgb];
+        arr[cd + d] = [...rgb];
+      }
+    }
+
+    async function testRubansAuDemarrage(token) {
+      for (let i = 0; i < NB_LED; i++) {
+        if (token !== bootToken) return;
+        for (let k = 0; k < NB_LED; k++) { ledsDepart[k] = [0, 0, 0]; ledsArrivee[k] = [0, 0, 0]; }
+        ledsDepart[i] = [0, 120, 255];
+        ledsArrivee[i] = [255, 120, 0];
+        renderStrip('led-d', ledsDepart);
+        renderStrip('led-a', ledsArrivee);
+        await sleep(45);
+      }
+      eteindreRubans();
+    }
+
+    async function afficherEffetMix(indexNote, freq, dureeNoteMs, token) {
+      for (let k = 0; k < NB_LED; k++) { ledsDepart[k] = [0, 0, 0]; ledsArrivee[k] = [0, 0, 0]; }
+
+      if (freq === NOTE_REST) {
+        renderStrip('led-d', ledsDepart);
+        renderStrip('led-a', ledsArrivee);
+        await sleep(dureeNoteMs);
+        return;
+      }
+
+      const hue = couleurPourFrequence(freq);
+      const couleurA = colorHSV(hue);
+      const couleurB = colorHSV((hue + 18000) & 0xFFFF);
+
+      const niveau = mapRange(constrain(freq, NOTE_C4, NOTE_G5), NOTE_C4, NOTE_G5, 2, NB_LED);
+      const rayon = (indexNote % 4 === 0) ? 3 : mapRange(niveau, 2, NB_LED, 1, 3);
+
+      if (indexNote % 2 === 0) {
+        tracerCentre(ledsDepart, rayon, couleurA);
+        tracerBarre(ledsArrivee, niveau, true, couleurB);
+      } else {
+        tracerBarre(ledsDepart, niveau, false, couleurA);
+        tracerCentre(ledsArrivee, rayon, couleurB);
+      }
+
+      if (freq >= NOTE_CS5 || indexNote % 4 === 0) {
+        ledsDepart[0] = [...couleurA];
+        ledsDepart[NB_LED - 1] = [...couleurA];
+        ledsArrivee[0] = [...couleurB];
+        ledsArrivee[NB_LED - 1] = [...couleurB];
+      }
+
+      renderStrip('led-d', ledsDepart);
+      renderStrip('led-a', ledsArrivee);
+
+      const pauseFin = Math.floor(dureeNoteMs / 10);
+      if (dureeNoteMs > pauseFin) {
+        await sleep(dureeNoteMs - pauseFin);
+        if (token !== bootToken) return;
+        eteindreRubans();
+        await sleep(pauseFin);
+      } else {
+        await sleep(dureeNoteMs);
+      }
+    }
+
+    async function jouerAxelF(token) {
+      const mesureMs = (60000 * 4) / TEMPO_BPM;
+      for (let i = 0; i < MELODIE.length; i++) {
+        if (token !== bootToken) return;
+        const dureeNote = Math.floor(mesureMs / DUREES[i]);
+        const dureeSon = Math.floor((dureeNote * 85) / 100);
+        if (MELODIE[i] !== NOTE_REST) {
+          tone(MELODIE[i], dureeSon);
+        } else {
+          noTone();
+        }
+        await afficherEffetMix(i, MELODIE[i], dureeNote, token);
+        noTone();
+      }
+      eteindreRubans();
+    }
+
+    async function sequenceDepartF1() {
+      const etapes = [
+        { rgb: [255, 0, 0],   freq: 440,  bip: 240, pause: 1100 },
+        { rgb: [255, 90, 0],  freq: 587,  bip: 200, pause: 850 },
+        { rgb: [255, 210, 0], freq: 784,  bip: 160, pause: 620 },
+        { rgb: [0, 255, 0],   freq: 1046, bip: 260, pause: 450 }
+      ];
+
+      for (const e of etapes) {
+        afficherRuban(ledsDepart, 'led-d', e.rgb);
+        tone(e.freq, e.bip);
+        await sleep(e.pause);
+      }
+
+      const freqsAccel = [587, 830, 1175];
+      const dureesAccel = [120, 95, 80];
+      const pausesAccel = [340, 220, 130];
+
+      for (let k = 0; k < 3; k++) {
+        clearStrip(ledsDepart, 'led-d');
+        await sleep(110);
+        afficherRuban(ledsDepart, 'led-d', [0, 255, 0]);
+        tone(freqsAccel[k], dureesAccel[k]);
+        await sleep(pausesAccel[k]);
+      }
+      noTone();
+    }
+
+    async function celebrerRecordEssai() {
+      lcdSetCursor(0, 3);
+      lcdPrint('Record essai        ');
+      for (let i = 0; i < NB_LED; i++) {
+        for (let k = 0; k < NB_LED; k++) ledsDepart[k] = [0, 0, 0];
+        ledsDepart[i] = [255, 200, 0];
+        renderStrip('led-d', ledsDepart);
+        tone(988 + i * 60, 60);
+        await sleep(45);
+      }
+      noTone();
+      afficherRuban(ledsDepart, 'led-d', [255, 200, 0]);
+    }
+
+    async function celebrerRecord() {
+      const notesRecord = [NOTE_C5, NOTE_E5, NOTE_G5, NOTE_C5, NOTE_G5];
+      const dureesRecord = [110, 110, 110, 140, 320];
+      const debut = Date.now();
+
+      lcdSetCursor(0, 3);
+      lcdPrint('Record battu        ');
+
+      for (let cycle = 0; cycle < 3; cycle++) {
+        for (let i = 0; i < NB_LED; i++) {
+          for (let k = 0; k < NB_LED; k++) ledsDepart[k] = [0, 0, 0];
+          const hue = (i * 8000 + cycle * 15000) & 0xFFFF;
+          ledsDepart[i] = colorHSV(hue);
+          renderStrip('led-d', ledsDepart);
+
+          const idxNote = (cycle * NB_LED + i) % 5;
+          tone(notesRecord[idxNote], dureesRecord[idxNote] / 2);
+          await sleep(45);
+        }
+      }
+      noTone();
+      afficherRuban(ledsDepart, 'led-d', [255, 200, 0]);
+
+      const ecoule = Date.now() - debut;
+      if (ecoule < DUREE_AFFICHAGE_RECORD_MS) {
+        await sleep(DUREE_AFFICHAGE_RECORD_MS - ecoule);
+      }
+
+      lcdSetCursor(0, 3);
+      lcdPrint('Retour MODE: RESET  ');
+    }
+
+    async function afficherEffacementRecord() {
+      isBusy = true;
+      effacerRecordsEEPROM();
+
+      lcdSetCursor(0, 3);
+      lcdPrint('Records effaces     ');
+
+      afficherRuban(ledsDepart, 'led-d', [255, 0, 0]);
+      tone(NOTE_G4, 140);
+      await sleep(180);
+      clearStrip(ledsDepart, 'led-d');
+      tone(NOTE_C4, 240);
+      await sleep(900);
+      noTone();
+
+      if (etatActuel === 'ETAT_INIT') {
+        afficherMenuLCD();
+      } else if (etatActuel === 'ETAT_MODE_A') {
+        if (etatQualifA === 'QUALIF_CLASSEMENT') {
+          lcdSetCursor(0, 3);
+          lcdPrint('→:NEXT Menu:START   ');
+        } else if (etatQualifA === 'QUALIF_ATTENTE_START') {
+          lcdSetCursor(0, 3);
+          lcdPrint('Lancer: START       ');
+        } else {
+          effacerLigneLCD(3);
+        }
+      } else if (etatActuel === 'ETAT_MODE_B' && etatCourseB === 'COURSE_TERMINEE') {
+        lcdSetCursor(0, 3);
+        lcdPrint('Retour MODE: RESET  ');
+      } else if (etatActuel === 'ETAT_MODE_B' && etatCourseB === 'COURSE_ATTENTE_START') {
+        lcdSetCursor(0, 3);
+        lcdPrint('Lancer: START       ');
+      }
+      isBusy = false;
+    }
+
+    // =========================================================================
+    // LOGIQUE DES MODES & TRANSITIONS
+    // =========================================================================
+    function stopChrono() {
+      if (chronoInterval) {
+        clearInterval(chronoInterval);
+        chronoInterval = null;
+      }
+    }
+
+    function enterInit() {
+      stopChrono();
+      etatActuel = 'ETAT_INIT';
+      afficherMenuLCD();
+      eteindreRubans();
+      setServoAngle(ANGLE_TRAPPE_FERME);
+      document.getElementById('marble-feedback').textContent = 'En attente d\'une course…';
+      updateStateUI();
+    }
+
+    function initialiserQualifA() {
+      stopChrono();
+      etatActuel = 'ETAT_MODE_A';
+      etatQualifA = 'QUALIF_ATTENTE_START';
+      indexBilleCourante = 0;
+      pageClassement = 0;
+      tempsQualifMs = [0, 0, 0, 0, 0, 0];
+      classementIndices = [0, 1, 2, 3, 4, 5];
+
+      setServoAngle(ANGLE_TRAPPE_FERME);
+      lcdClear();
+      lcdSetCursor(0, 0);
+      lcdPrint('MODE: ESSAIS');
+      afficherBilleQualifLCD(0, 'Temps:');
+      lcdSetCursor(0, 3);
+      lcdPrint('Lancer: START      ');
+      afficherRuban(ledsDepart, 'led-d', BILLES[0].rgb);
+      clearStrip(ledsArrivee, 'led-a');
+      updateStateUI();
+    }
+
+    function reinitialiserCourseB() {
+      stopChrono();
+      etatActuel = 'ETAT_MODE_B';
+      etatCourseB = 'COURSE_ATTENTE_START';
+      debutCourseMs = 0;
+      tempsFinalMs = 0;
+
+      setServoAngle(ANGLE_TRAPPE_FERME);
+      lcdClear();
+      lcdSetCursor(0, 0);
+      lcdPrint('MODE: COURSE ');
+      afficherChronoLCD(0, 'Placer les 6 billes');
+      lcdSetCursor(0, 3);
+      lcdPrint('Lancer: START');
+      afficherRuban(ledsDepart, 'led-d', [0, 0, 255]);
+      clearStrip(ledsArrivee, 'led-a');
+      updateStateUI();
+    }
+
+    // =========================================================================
+    // SÉQUENCE SETUP()
+    // =========================================================================
+    async function runSetup() {
+      stopChrono();
+      noTone();
+      bootToken++;
+      const myToken = bootToken;
+      isBusy = true;
+      systemPowered = true;
+
+      setServoAngle(ANGLE_TRAPPE_FERME);
+      chargerRecordsEEPROM();
+      afficherTitreLCD();
+      updateStateUI();
+
+      await testRubansAuDemarrage(myToken);
+      if (myToken !== bootToken) return;
+      await jouerAxelF(myToken);
+      if (myToken !== bootToken) return;
+
+      isBusy = false;
+      enterInit();
+    }
+
+    // =========================================================================
+    // GESTION DES CLICS (BOUTONS & BILLES)
+    // =========================================================================
+    function triggerPiezoFeedback(text) {
+      const box = document.getElementById('piezo-indicator');
+      const status = document.getElementById('piezo-status');
+      box.classList.remove('piezo-hit');
+      void box.offsetWidth; // reflow
+      box.classList.add('piezo-hit');
+      status.textContent = text;
+      setTimeout(() => {
+        status.textContent = 'En attente de choc';
+      }, 1200);
+    }
+
+    async function handleMarbleClick(idx) {
+      if (!systemPowered || isBusy) return;
+
+      const bille = BILLES[idx];
+
+      // MODE ESSAIS
+      if (etatActuel === 'ETAT_MODE_A' && etatQualifA === 'QUALIF_EN_COURS') {
+        const ecoule = Date.now() - debutEssaiMs;
+        if (ecoule < GARDE_CHOC_MS) return;
+
+        isBusy = true;
+        stopChrono();
+        triggerPiezoFeedback(`Choc ! ${bille.nom} (${formatTemps(ecoule)})`);
+        document.getElementById('marble-feedback').textContent = `Piézo A0 déclenché → ${formatTemps(ecoule)}`;
+
+        tempsQualifMs[indexBilleCourante] = ecoule;
+        setServoAngle(ANGLE_TRAPPE_FERME);
+        tone(1318, 120);
+        afficherBilleQualifLCD(ecoule, 'Temps:');
+        afficherRuban(ledsArrivee, 'led-a', [0, 255, 0]);
+
+        const nouveauRecord = !recordEssaiDefini || ecoule < recordEssaiMs;
+        if (nouveauRecord) {
+          sauvegarderRecordEssaiEEPROM(ecoule);
+          await celebrerRecordEssai();
+        }
+
+        await sleep(DUREE_PAUSE_ESSAI_MS);
+        clearStrip(ledsArrivee, 'led-a');
+
+        indexBilleCourante++;
+        if (indexBilleCourante < 6) {
+          etatQualifA = 'QUALIF_ATTENTE_START';
+          afficherBilleQualifLCD(0, 'Temps:');
+          lcdSetCursor(0, 3);
+          lcdPrint('Lancer: START       ');
+          afficherRuban(ledsDepart, 'led-d', BILLES[indexBilleCourante].rgb);
+        } else {
+          trierClassementQualif();
+          pageClassement = 0;
+          etatQualifA = 'QUALIF_CLASSEMENT';
+          afficherPageClassementLCD();
+        }
+        updateStateUI();
+        isBusy = false;
+        return;
+      }
+
+      // MODE COURSE
+      if (etatActuel === 'ETAT_MODE_B' && etatCourseB === 'COURSE_EN_COURS') {
+        const ecoule = Date.now() - debutCourseMs;
+        if (ecoule < GARDE_CHOC_MS) return;
+
+        isBusy = true;
+        stopChrono();
+        tempsFinalMs = ecoule;
+        etatCourseB = 'COURSE_TERMINEE';
+        updateStateUI();
+
+        triggerPiezoFeedback(`Arrivée: ${bille.nom}`);
+        document.getElementById('marble-feedback').textContent = `Choc détecté → Couleur ${bille.nom} (TCS34725)`;
+        afficherChronoLCD(tempsFinalMs, 'Course terminee');
+
+        await sleep(1500);
+        // reconnaitreCouleur() -> affiche la couleur de la bille cliquée sur le ruban ARRIVÉE
+        afficherRuban(ledsArrivee, 'led-a', bille.rgb);
+
+        const nouveauRecord = !recordDefini || tempsFinalMs < recordCourseMs;
+        if (nouveauRecord) {
+          sauvegarderRecordCourseEEPROM(tempsFinalMs);
+          await celebrerRecord();
+        } else {
+          lcdSetCursor(0, 3);
+          lcdPrint('Retour MODE: RESET  ');
+        }
+        isBusy = false;
+        return;
+      }
+    }
+
+    // Bouton MODE (D3)
+    document.getElementById('btn-mode').addEventListener('click', () => {
+      if (!systemPowered || isBusy) return;
+      if (etatActuel === 'ETAT_INIT') {
+        initialiserQualifA();
+      }
+    });
+
+    // Bouton NEXT (D5)
+    document.getElementById('btn-next').addEventListener('click', () => {
+      if (!systemPowered || isBusy) return;
+      if (etatActuel === 'ETAT_INIT') {
+        reinitialiserCourseB();
+      } else if (etatActuel === 'ETAT_MODE_A' && etatQualifA === 'QUALIF_CLASSEMENT') {
+        pageClassement = (pageClassement + 1) % 3;
+        afficherPageClassementLCD();
+        updateStateUI();
+      }
+    });
+
+    // Bouton START (D4)
+    document.getElementById('btn-start').addEventListener('click', async () => {
+      if (!systemPowered || isBusy) return;
+
+      if (etatActuel === 'ETAT_MODE_A') {
+        if (etatQualifA === 'QUALIF_ATTENTE_START') {
+          setServoAngle(ANGLE_TRAPPE_OUVERT);
+          tone(988, 100);
+          debutEssaiMs = Date.now();
+          etatQualifA = 'QUALIF_EN_COURS';
+          afficherRuban(ledsDepart, 'led-d', [0, 255, 0]);
+          effacerLigneLCD(3);
+          document.getElementById('marble-feedback').textContent = 'Essai en cours — Cliquez sur une bille !';
+          updateStateUI();
+
+          stopChrono();
+          chronoInterval = setInterval(() => {
+            afficherBilleQualifLCD(Date.now() - debutEssaiMs, 'Temps:');
+          }, PERIODE_LCD_MS);
+        } else if (etatQualifA === 'QUALIF_CLASSEMENT') {
+          reinitialiserCourseB();
+        }
+      } else if (etatActuel === 'ETAT_MODE_B' && etatCourseB === 'COURSE_ATTENTE_START') {
+        isBusy = true;
+        effacerLigneLCD(3);
+        afficherChronoLCD(0, 'Procedure de depart');
+        await sequenceDepartF1();
+
+        setServoAngle(ANGLE_TRAPPE_OUVERT);
+        afficherRuban(ledsDepart, 'led-d', [0, 255, 0]);
+
+        debutCourseMs = Date.now();
+        etatCourseB = 'COURSE_EN_COURS';
+        afficherChronoLCD(0, 'Course en cours');
+        document.getElementById('marble-feedback').textContent = 'Course en cours — Cliquez sur la bille gagnante !';
+        updateStateUI();
+        isBusy = false;
+
+        stopChrono();
+        chronoInterval = setInterval(() => {
+          afficherChronoLCD(Date.now() - debutCourseMs, 'Course en cours');
+        }, PERIODE_LCD_MS);
+      }
+    });
+
+    // Bouton RESET (D6) — Appui court & appui long >= 1500 ms
+    let resetTimer = null;
+    let resetProgInterval = null;
+    let resetLongTriggered = false;
+    let resetPressStart = 0;
+    let resetHolding = false;
+
+    const btnReset = document.getElementById('btn-reset');
+    const resetProgress = document.getElementById('reset-progress');
+
+    function startResetHold(e) {
+      if (!systemPowered || isBusy) return;
+      e.preventDefault();
+      resetHolding = true;
+      resetLongTriggered = false;
+      resetPressStart = Date.now();
+      btnReset.classList.add('pressed');
+
+      clearInterval(resetProgInterval);
+      resetProgInterval = setInterval(() => {
+        const pct = Math.min(100, ((Date.now() - resetPressStart) / DUREE_APPUI_LONG_RESET_MS) * 100);
+        resetProgress.style.width = `${pct}%`;
+      }, 25);
+
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        if (!resetHolding) return;
+        resetLongTriggered = true;
+        clearInterval(resetProgInterval);
+        resetProgress.style.width = '100%';
+        afficherEffacementRecord();
+      }, DUREE_APPUI_LONG_RESET_MS);
+    }
+
+    function endResetHold() {
+      if (!resetHolding) return;
+      resetHolding = false;
+      btnReset.classList.remove('pressed');
+      clearTimeout(resetTimer);
+      clearInterval(resetProgInterval);
+      resetProgress.style.width = '0%';
+
+      if (!resetLongTriggered && etatActuel !== 'ETAT_INIT' && !isBusy) {
+        enterInit();
+      }
+    }
+
+    btnReset.addEventListener('mousedown', startResetHold);
+    btnReset.addEventListener('touchstart', startResetHold, { passive: false });
+    window.addEventListener('mouseup', endResetHold);
+    window.addEventListener('touchend', endResetHold);
+
+    // Contrôles Mute & Reboot
+    document.getElementById('btn-mute').addEventListener('click', () => {
+      isMuted = !isMuted;
+      if (isMuted) noTone();
+      document.getElementById('mute-icon').textContent = isMuted ? '🔇' : '🔊';
+      document.getElementById('mute-label').textContent = isMuted ? 'Son coupé' : 'Son activé';
+    });
+
+    document.getElementById('btn-reboot').addEventListener('click', () => {
+      initAudio();
+      runSetup();
+    });
+
+    document.getElementById('btn-power-on').addEventListener('click', () => {
+      initAudio();
+      document.getElementById('power-overlay').classList.add('hidden');
+      runSetup();
+    });
+
+    // Initialisation visuelle avant allumage
+    buildLCD();
+    buildStrips();
+    buildMarbles();
+    chargerRecordsEEPROM();
+  </script>
+</body>
+</html>
